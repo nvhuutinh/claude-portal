@@ -1,36 +1,70 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Claude Portal
 
-## Getting Started
+A private, password-gated chat portal that streams replies from the Claude API.
+The API key stays on the server and is never sent to the browser.
 
-First, run the development server:
+- **Chat** (`/`) — password login (`PORTAL_PASSWORD`), streamed Markdown replies,
+  file upload (images, PDF, Word/Excel/PowerPoint, text/code). History is saved in
+  the browser only (localStorage).
+- **Admin** (`/admin`) — separate code login (`ADMIN_CODE`) where you paste/rotate
+  the Anthropic API key. It is stored encrypted in a cookie, or you can set the
+  `ANTHROPIC_API_KEY` env var as a fallback.
+
+## Environment variables
+
+Copy `.env.example` to `.env.local` and fill it in:
+
+| Name | Required | What |
+| --- | --- | --- |
+| `SESSION_SECRET` | yes | 32+ random chars; signs cookies and encrypts the stored key. `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
+| `PORTAL_PASSWORD` | yes | Password for the chat login. |
+| `ADMIN_CODE` | yes | Code for the `/admin` page. Keep it different from the password. |
+| `ANTHROPIC_API_KEY` | optional | Fallback key if none is set on `/admin`. A Console key (`sk-ant-…`) from platform.claude.com. |
+| `CLAUDE_MODEL` | optional | Defaults to `claude-opus-5-6`. Set `claude-sonnet-5-6` for lower cost. |
+
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Run on a VM
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+No Vercel needed — it's a standard Node server.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm install
+npm run build
+PORT=3000 npm start      # serves the built app
+```
 
-## Learn More
+Keep it running with a process manager, e.g. a systemd unit:
 
-To learn more about Next.js, take a look at the following resources:
+```ini
+# /etc/systemd/system/claude-portal.service
+[Service]
+WorkingDirectory=/opt/claude-portal
+ExecStart=/usr/bin/npm start
+Environment=PORT=3000
+EnvironmentFile=/opt/claude-portal/.env.local
+Restart=always
+User=www-data
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+[Install]
+WantedBy=multi-user.target
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Then `systemctl enable --now claude-portal`. Put it behind nginx/Caddy for HTTPS
+(the cookies are marked `secure` in production, so a real deployment needs TLS).
 
-## Deploy on Vercel
+Unlike Vercel, a VM has no request-body or function-time limits, so large uploads
+and long replies just work (the API's own cap is 32 MB per request).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Notes
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Office files** are converted to Markdown server-side (text, tables, headings).
+  PDFs and images are sent to the model as-is.
+- **Attachments are re-sent with each follow-up turn** in a chat, so a big file
+  costs tokens on every reply. Start a new chat to drop them.
+- Set a monthly spend limit in the Claude Console — the portal has no rate limit.

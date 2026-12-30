@@ -3,7 +3,66 @@
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { ChatStreamEvent, ChatTurn } from "@/lib/chat-types";
+import type { Attachment, ChatStreamEvent, ChatTurn } from "@/lib/chat-types";
+import {
+  IMAGE_MEDIA_TYPES,
+  MAX_ATTACHMENTS,
+  MAX_BINARY_BYTES,
+  MAX_TEXT_CHARS,
+  OFFICE_EXTENSIONS,
+} from "@/lib/chat-types";
+
+const ACCEPT =
+  ".png,.jpg,.jpeg,.gif,.webp,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.ts,.tsx,.js,.py,image/*,application/pdf";
+
+function extensionOf(name: string): string {
+  return name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+}
+
+/** base64 of an ArrayBuffer, no data: prefix. */
+function toBase64(buffer: ArrayBuffer): string {
+  let binary = "";
+  const bytes = new Uint8Array(buffer);
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Reads a File into an Attachment, or throws a human-readable message. */
+async function readAttachment(file: File): Promise<Attachment> {
+  const ext = extensionOf(file.name);
+  const isImage = (IMAGE_MEDIA_TYPES as readonly string[]).includes(file.type);
+  const isPdf = file.type === "application/pdf" || ext === "pdf";
+  const office = OFFICE_EXTENSIONS[ext];
+
+  if (isImage || isPdf || office) {
+    if (file.size > MAX_BINARY_BYTES) {
+      throw new Error(`${file.name} is larger than 10 MB.`);
+    }
+    const data = toBase64(await file.arrayBuffer());
+    if (isImage) {
+      return { kind: "image", name: file.name, mediaType: file.type, data };
+    }
+    if (isPdf) return { kind: "pdf", name: file.name, data };
+    return { kind: "office", name: file.name, fileType: office, data };
+  }
+
+  // Everything else is treated as a text file.
+  const text = await file.text();
+  if (text.length > MAX_TEXT_CHARS) {
+    throw new Error(`${file.name} has too much text.`);
+  }
+  return { kind: "text", name: file.name, text };
+}
+
+function attachmentLabel(a: Attachment): string {
+  if (a.kind === "image") return a.name;
+  if (a.kind === "pdf") return `📄 ${a.name}`;
+  if (a.kind === "office") return `📎 ${a.name}`;
+  return `📝 ${a.name}`;
+}
 
 type Conversation = {
   id: string;
@@ -47,10 +106,12 @@ export default function Chat() {
   const [thinking, setThinking] = useState(false);
   const [notice, setNotice] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [pending, setPending] = useState<Attachment[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
   const messages = active?.messages ?? [];
@@ -129,14 +190,42 @@ export default function Chat() {
     window.location.assign("/login");
   }
 
+  async function addFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setNotice("");
+    const room = MAX_ATTACHMENTS - pending.length;
+    const picked = Array.from(files).slice(0, Math.max(0, room));
+    if (files.length > picked.length) {
+      setNotice(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
+    }
+    for (const file of picked) {
+      try {
+        const attachment = await readAttachment(file);
+        setPending((all) => [...all, attachment]);
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not read a file.");
+      }
+    }
+  }
+
+  function removePending(index: number) {
+    setPending((all) => all.filter((_, i) => i !== index));
+  }
+
   async function send() {
     const text = input.trim();
-    if (!text || streaming) return;
+    const attachments = pending;
+    if ((text === "" && attachments.length === 0) || streaming) return;
 
     const id = active?.id ?? crypto.randomUUID();
+    const userTurn: ChatTurn = {
+      role: "user",
+      content: text,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    };
     const history: ChatTurn[] = [
-      ...messages.filter((m) => m.content.trim() !== ""),
-      { role: "user", content: text },
+      ...messages.filter((m) => m.content.trim() !== "" || m.attachments?.length),
+      userTurn,
     ];
     const withReply: ChatTurn[] = [...history, { role: "assistant", content: "" }];
 
@@ -148,13 +237,19 @@ export default function Chat() {
       }));
     } else {
       setConversations((all) => [
-        { id, title: titleFrom(text), messages: withReply, updatedAt: Date.now() },
+        {
+          id,
+          title: titleFrom(text || attachments[0]?.name || "New chat"),
+          messages: withReply,
+          updatedAt: Date.now(),
+        },
         ...all,
       ]);
       setActiveId(id);
     }
 
     setInput("");
+    setPending([]);
     setNotice("");
     setStreaming(true);
     setThinking(true);
@@ -312,11 +407,34 @@ export default function Chat() {
 
             {messages.map((m, i) =>
               m.role === "user" ? (
-                <div
-                  key={i}
-                  className="max-w-[85%] self-end whitespace-pre-wrap break-words rounded-2xl bg-sidebar px-4 py-2.5"
-                >
-                  {m.content}
+                <div key={i} className="flex max-w-[85%] flex-col items-end gap-2 self-end">
+                  {m.attachments && m.attachments.length > 0 && (
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {m.attachments.map((a, j) =>
+                        a.kind === "image" ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            key={j}
+                            src={`data:${a.mediaType};base64,${a.data}`}
+                            alt={a.name}
+                            className="max-h-40 rounded-lg border border-line"
+                          />
+                        ) : (
+                          <span
+                            key={j}
+                            className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs"
+                          >
+                            {attachmentLabel(a)}
+                          </span>
+                        ),
+                      )}
+                    </div>
+                  )}
+                  {m.content !== "" && (
+                    <div className="whitespace-pre-wrap break-words rounded-2xl bg-sidebar px-4 py-2.5">
+                      {m.content}
+                    </div>
+                  )}
                 </div>
               ) : (
                 m.content !== "" && (
@@ -339,32 +457,73 @@ export default function Chat() {
         </div>
 
         <div className="px-4 pb-4">
-          <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-line bg-surface p-2 shadow-sm focus-within:border-accent">
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKeyDown}
-              rows={1}
-              autoFocus
-              placeholder="Message Claude…"
-              className="max-h-52 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 outline-none [field-sizing:content]"
-            />
-            {streaming ? (
-              <button
-                onClick={() => abortRef.current?.abort()}
-                className="rounded-xl border border-line px-4 py-2 text-sm font-medium"
-              >
-                Stop
-              </button>
-            ) : (
-              <button
-                onClick={() => void send()}
-                disabled={input.trim() === ""}
-                className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
-              >
-                Send
-              </button>
+          <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface p-2 shadow-sm focus-within:border-accent">
+            {pending.length > 0 && (
+              <div className="flex flex-wrap gap-2 px-1 pb-2">
+                {pending.map((a, i) => (
+                  <span
+                    key={i}
+                    className="flex items-center gap-1.5 rounded-lg border border-line bg-background px-2.5 py-1 text-xs"
+                  >
+                    {attachmentLabel(a)}
+                    <button
+                      onClick={() => removePending(i)}
+                      aria-label={`Remove ${a.name}`}
+                      className="text-muted hover:text-red-600"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
             )}
+            <div className="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ACCEPT}
+                className="hidden"
+                onChange={(e) => {
+                  void addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={streaming}
+                aria-label="Attach files"
+                title="Attach files"
+                className="rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-40"
+              >
+                +
+              </button>
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={onKeyDown}
+                rows={1}
+                autoFocus
+                placeholder="Message Claude…"
+                className="max-h-52 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 outline-none [field-sizing:content]"
+              />
+              {streaming ? (
+                <button
+                  onClick={() => abortRef.current?.abort()}
+                  className="rounded-xl border border-line px-4 py-2 text-sm font-medium"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  onClick={() => void send()}
+                  disabled={input.trim() === "" && pending.length === 0}
+                  className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+                >
+                  Send
+                </button>
+              )}
+            </div>
           </div>
           <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-muted">
             Chats are saved in this browser only.

@@ -69,6 +69,8 @@ type Conversation = {
   title: string;
   messages: ChatTurn[];
   updatedAt: number;
+  /** Claude Code CLI session id for --resume on follow-up turns. */
+  cliSessionId?: string | null;
 };
 
 const STORAGE_KEY = "claude-portal.conversations.v1";
@@ -259,10 +261,14 @@ export default function Chat() {
     abortRef.current = controller;
 
     try {
+      const existing = conversations.find((c) => c.id === id);
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({
+          messages: history,
+          cliSessionId: existing?.cliSessionId ?? null,
+        }),
         signal: controller.signal,
       });
 
@@ -299,6 +305,12 @@ export default function Chat() {
             setThinking(true);
           } else if (event.type === "done") {
             finished = true;
+            if (event.cliSessionId) {
+              updateConversation(id, (c) => ({
+                ...c,
+                cliSessionId: event.cliSessionId,
+              }));
+            }
             setNotice(stopNotice(event.stopReason));
           } else if (event.type === "error") {
             finished = true;

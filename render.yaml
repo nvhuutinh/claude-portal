@@ -1,0 +1,41 @@
+# Blueprint: https://render.com/docs/blueprint-spec
+# Deploy: connect this repo in Render → New → Blueprint, or create a Web Service manually.
+
+services:
+  - type: web
+    name: claude-portal
+    runtime: docker
+    plan: starter          # Free plan sleeps + no disk; use starter+ for always-on CLI
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: HOSTNAME
+        value: "0.0.0.0"
+      - key: CLAUDE_BIN
+        value: claude
+      - key: CLAUDE_WORKDIR
+        value: /data/workspace
+      # Set these in the Render dashboard (Secrets) — do not commit real values
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PORTAL_PASSWORD
+        sync: false
+      - key: ADMIN_CODE
+        sync: false
+      - key: CLAUDE_CODE_OAUTH_TOKEN
+        sync: false
+      # Optional:
+      # - key: CLAUDE_MODEL
+      #   value: claude-sonnet-4-20250514
+      # - key: CLAUDE_PERMISSION_MODE
+      #   value: acceptEdits
+    # Optional persistent disk for CLI workspace / session files (paid plans)
+    disk:
+      name: claude-workspace
+      mountPath: /data
+      sizeGB: 1

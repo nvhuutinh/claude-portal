@@ -3,36 +3,30 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
-type Status = { source: "cookie" | "env" | "none"; last4: string | null };
-
-function describe(status: Status): string {
-  if (status.source === "cookie") {
-    return `Using a saved key ending …${status.last4}.`;
-  }
-  if (status.source === "env") {
-    return `Using ANTHROPIC_API_KEY from the server environment, ending …${status.last4}.`;
-  }
-  return "No key is set. Paste one below so the portal can chat.";
-}
+type CliStatus = {
+  ok: boolean;
+  version: string | null;
+  message: string;
+  workdir: string;
+  binary: string;
+  model: string | null;
+};
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState("");
-  const [status, setStatus] = useState<Status | null>(null);
-  const [key, setKey] = useState("");
+  const [status, setStatus] = useState<CliStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
 
   async function loadStatus(): Promise<boolean> {
-    const res = await fetch("/api/admin/key");
+    const res = await fetch("/api/admin/status");
     if (res.status === 401) {
       setAuthed(false);
       return false;
     }
     if (res.ok) {
-      setStatus((await res.json()) as Status);
+      setStatus((await res.json()) as CliStatus);
       setAuthed(true);
       return true;
     }
@@ -40,8 +34,6 @@ export default function AdminPage() {
   }
 
   useEffect(() => {
-    // Checks whether an admin cookie is already present; setState runs after the fetch.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStatus();
   }, []);
 
@@ -74,156 +66,137 @@ export default function AdminPage() {
     setStatus(null);
   }
 
-  async function save() {
-    if (key.trim() === "" || busy) return;
+  async function refresh() {
     setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const res = await fetch("/api/admin/key", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: key.trim() }),
-      });
-      const data = (await res.json().catch(() => null)) as
-        | (Status & { error?: string })
-        | null;
-      if (res.ok && data) {
-        setKey("");
-        setStatus({ source: data.source, last4: data.last4 });
-        setMessage("Key saved and verified.");
-      } else {
-        setError(data?.error ?? "Could not save the key.");
-      }
-    } catch {
-      setError("Could not reach the server.");
-    }
-    setBusy(false);
-  }
-
-  async function remove() {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const res = await fetch("/api/admin/key", { method: "DELETE" });
-      const data = (await res.json().catch(() => null)) as Status | null;
-      if (res.ok && data) {
-        setStatus(data);
-        setMessage("Saved key removed.");
-      } else {
-        setError("Could not remove the key.");
-      }
-    } catch {
-      setError("Could not reach the server.");
-    }
+    await loadStatus();
     setBusy(false);
   }
 
   if (authed === null) {
     return (
-      <main className="flex flex-1 items-center justify-center p-6 text-muted">
-        Loading…
+      <main className="mx-auto max-w-lg p-6 text-sm text-zinc-500">
+        Checking admin session…
       </main>
     );
   }
 
   if (!authed) {
     return (
-      <main className="flex flex-1 items-center justify-center p-6">
-        <form
-          onSubmit={signIn}
-          className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 shadow-sm"
-        >
-          <h1 className="text-lg font-semibold">Admin</h1>
-          <p className="mt-1 text-sm text-muted">Enter the admin code.</p>
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-6">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-900">Admin</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Enter the admin code to see Claude Code CLI status on this server.
+          </p>
+        </div>
+        <form onSubmit={signIn} className="flex flex-col gap-3">
           <input
             type="password"
-            autoFocus
+            autoComplete="current-password"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="Admin code"
-            className="mt-5 w-full rounded-lg border border-line bg-background px-3 py-2 outline-none focus:border-accent"
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-500"
           />
-          {codeError && <p className="mt-2 text-sm text-red-600">{codeError}</p>}
+          {codeError ? <p className="text-sm text-red-600">{codeError}</p> : null}
           <button
             type="submit"
-            disabled={busy || code === ""}
-            className="mt-4 w-full rounded-lg bg-accent px-3 py-2 font-medium text-white disabled:opacity-50"
+            disabled={busy || code.trim() === ""}
+            className="rounded-lg bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {busy ? "Checking…" : "Enter"}
+            Sign in
           </button>
-          <Link
-            href="/"
-            className="mt-4 block text-center text-sm text-muted hover:text-foreground"
-          >
-            ← Back to chat
-          </Link>
         </form>
+        <Link href="/" className="text-sm text-zinc-500 underline">
+          Back to chat
+        </Link>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto w-full max-w-xl flex-1 p-6">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-lg font-semibold">Admin</h1>
-        <div className="flex items-center gap-4 text-sm">
-          <Link href="/" className="text-accent hover:underline">
-            ← Chat
-          </Link>
-          <button onClick={signOut} className="text-muted hover:text-foreground">
-            Sign out
-          </button>
+    <main className="mx-auto flex min-h-screen max-w-lg flex-col gap-6 p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-900">Claude Code status</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            This portal uses your Claude subscription via the Claude Code CLI —
+            not an Anthropic Console API key.
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="text-sm text-zinc-500 underline"
+        >
+          Sign out
+        </button>
       </div>
 
-      <section className="rounded-2xl border border-line bg-surface p-5">
-        <h2 className="font-medium">Anthropic API key</h2>
-        <p className="mt-1 text-sm text-muted">
-          {status ? describe(status) : "Checking…"}
-        </p>
-
-        <label className="mt-5 block text-sm font-medium" htmlFor="key">
-          Paste a key to set or rotate it
-        </label>
-        <input
-          id="key"
-          type="password"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          placeholder="sk-ant-…"
-          autoComplete="off"
-          className="mt-2 w-full rounded-lg border border-line bg-background px-3 py-2 font-mono text-sm outline-none focus:border-accent"
-        />
-        <p className="mt-2 text-xs text-muted">
-          From the Claude Console (platform.claude.com) → API Keys. Stored encrypted
-          in a cookie on this device, never shown again.
-        </p>
-
-        {message && <p className="mt-3 text-sm text-green-600">{message}</p>}
-        {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
-
-        <div className="mt-4 flex gap-2">
-          <button
-            onClick={save}
-            disabled={busy || key.trim() === ""}
-            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {busy ? "Saving…" : "Save & verify"}
-          </button>
-          {status?.source === "cookie" && (
-            <button
-              onClick={remove}
-              disabled={busy}
-              className="rounded-lg border border-line px-4 py-2 text-sm font-medium disabled:opacity-50"
-            >
-              Remove saved key
-            </button>
-          )}
+      {status ? (
+        <div
+          className={`rounded-xl border p-4 text-sm ${
+            status.ok
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-red-200 bg-red-50 text-red-900"
+          }`}
+        >
+          <p className="font-medium">{status.ok ? "CLI ready" : "CLI not ready"}</p>
+          <p className="mt-1">{status.message}</p>
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs opacity-90">
+            <dt>Binary</dt>
+            <dd className="font-mono">{status.binary}</dd>
+            <dt>Version</dt>
+            <dd className="font-mono">{status.version ?? "—"}</dd>
+            <dt>Workdir</dt>
+            <dd className="font-mono break-all">{status.workdir}</dd>
+            <dt>Model</dt>
+            <dd className="font-mono">{status.model ?? "(CLI default)"}</dd>
+          </dl>
         </div>
-      </section>
+      ) : null}
+
+      <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm text-zinc-700">
+        <p className="font-medium text-zinc-900">Setup on the server</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li>
+            On your laptop:{" "}
+            <code className="rounded bg-white px-1">npm i -g @anthropic-ai/claude-code</code>{" "}
+            then <code className="rounded bg-white px-1">claude setup-token</code>.
+          </li>
+          <li>
+            Copy the printed token into the server env var{" "}
+            <code className="rounded bg-white px-1">CLAUDE_CODE_OAUTH_TOKEN</code>{" "}
+            (Render → Environment).
+          </li>
+          <li>
+            Do not set <code className="rounded bg-white px-1">ANTHROPIC_API_KEY</code> if you
+            want subscription usage.
+          </li>
+          <li>
+            Redeploy, then refresh this page. Confirm with chat or{" "}
+            <code className="rounded bg-white px-1">claude -p &quot;hi&quot;</code> in the
+            container.
+          </li>
+        </ol>
+      </div>
+
+      <div className="flex gap-3">
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={busy}
+          className="rounded-lg bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+        >
+          Refresh status
+        </button>
+        <Link
+          href="/"
+          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-700"
+        >
+          Open chat
+        </Link>
+      </div>
     </main>
   );
 }

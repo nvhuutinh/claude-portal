@@ -1,8 +1,7 @@
 // Shapes shared by the chat route and the browser.
 
-// Limits (authoritative copy is enforced server-side in the chat route).
-export const MAX_BINARY_BYTES = 10 * 1024 * 1024; // per image/pdf, before base64
-export const MAX_TEXT_CHARS = 1_000_000; // per text file
+export const MAX_BINARY_BYTES = 10 * 1024 * 1024;
+export const MAX_TEXT_CHARS = 1_000_000;
 export const MAX_ATTACHMENTS = 10;
 
 export const IMAGE_MEDIA_TYPES = [
@@ -15,12 +14,11 @@ export const IMAGE_MEDIA_TYPES = [
 export type OfficeFileType = "docx" | "xlsx" | "pptx";
 
 export type Attachment =
-  | { kind: "image"; name: string; mediaType: string; data: string } // base64, no data: prefix
-  | { kind: "pdf"; name: string; data: string } // base64, no data: prefix
-  | { kind: "office"; name: string; fileType: OfficeFileType; data: string } // base64
+  | { kind: "image"; name: string; mediaType: string; data: string }
+  | { kind: "pdf"; name: string; data: string }
+  | { kind: "office"; name: string; fileType: OfficeFileType; data: string }
   | { kind: "text"; name: string; text: string };
 
-// Extension -> how we handle the file in the browser.
 export const OFFICE_EXTENSIONS: Record<string, OfficeFileType> = {
   docx: "docx",
   xlsx: "xlsx",
@@ -30,10 +28,9 @@ export const OFFICE_EXTENSIONS: Record<string, OfficeFileType> = {
 export type ChatTurn = {
   role: "user" | "assistant";
   content: string;
-  attachments?: Attachment[]; // user turns only
+  attachments?: Attachment[];
 };
 
-/** One line of the newline-delimited JSON stream sent by POST /api/chat. */
 export type ChatStreamEvent =
   | { type: "text"; text: string }
   | { type: "thinking" }
@@ -44,5 +41,8 @@ export type ChatStreamEvent =
       inputTokens: number;
       outputTokens: number;
       cacheReadTokens: number;
+      cliSessionId?: string | null;
+      costUsd?: number | null;
+      durationMs?: number | null;
     }
   | { type: "error"; message: string };

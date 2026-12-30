@@ -4,34 +4,30 @@ import { NextResponse } from "next/server";
 import {
   KEY_COOKIE,
   KEY_MAX_AGE_SECONDS,
-  decryptKey,
   encryptKey,
   last4,
   resolveApiKey,
 } from "@/lib/api-key";
-import { SESSION_COOKIE, isValidSessionToken } from "@/lib/session";
+import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/session";
 
-async function requireSession(): Promise<boolean> {
+async function requireAdmin(): Promise<boolean> {
   const cookieStore = await cookies();
-  return isValidSessionToken(cookieStore.get(SESSION_COOKIE)?.value);
+  return isValidAdminToken(cookieStore.get(ADMIN_COOKIE)?.value);
 }
 
-// Status: which key the server would use, and its last 4 characters.
+// Which key the server would use, and its last 4 characters.
 export async function GET() {
-  if (!(await requireSession())) {
+  if (!(await requireAdmin())) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }
   const cookieStore = await cookies();
   const { key, source } = await resolveApiKey(cookieStore.get(KEY_COOKIE)?.value);
-  return NextResponse.json({
-    source,
-    last4: key ? last4(key) : null,
-  });
+  return NextResponse.json({ source, last4: key ? last4(key) : null });
 }
 
 // Save (rotate) the key after checking it works.
 export async function POST(request: Request) {
-  if (!(await requireSession())) {
+  if (!(await requireAdmin())) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }
 
@@ -77,12 +73,9 @@ export async function POST(request: Request) {
 
 // Remove the stored key; the server falls back to the env var.
 export async function DELETE() {
-  if (!(await requireSession())) {
+  if (!(await requireAdmin())) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }
-  const cookieStore = await cookies();
-  // Nothing to do if there was no cookie key, but clearing is harmless.
-  await decryptKey(cookieStore.get(KEY_COOKIE)?.value);
   const { source, key } = await resolveApiKey(undefined);
   const response = NextResponse.json({
     ok: true,

@@ -70,7 +70,7 @@ export async function POST(request: Request) {
   const { key } = await resolveApiKey(cookieStore.get(KEY_COOKIE)?.value);
   if (!key) {
     return Response.json(
-      { error: "No API key set. Open Settings to add your Console API key." },
+      { error: "No API key set. Open /admin to add your Console API key." },
       { status: 500 },
     );
   }

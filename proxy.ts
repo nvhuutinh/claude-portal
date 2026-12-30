@@ -6,18 +6,23 @@ import { SESSION_COOKIE, isValidSessionToken } from "@/lib/session";
 // (or a 401 for API calls). The chat route checks the cookie again itself.
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const isPublic = pathname === "/login" || pathname === "/api/login";
+
+  // The admin area has its own code gate (ADMIN_CODE), independent of the chat
+  // login, so it bypasses the portal session check here.
+  const portalExempt =
+    pathname === "/login" ||
+    pathname === "/api/login" ||
+    pathname === "/admin" ||
+    pathname.startsWith("/api/admin/");
+
   const signedIn = await isValidSessionToken(
     request.cookies.get(SESSION_COOKIE)?.value,
   );
 
-  if (signedIn) {
-    if (pathname === "/login") {
-      return NextResponse.redirect(new URL("/", request.url));
-    }
-    return NextResponse.next();
+  if (pathname === "/login" && signedIn) {
+    return NextResponse.redirect(new URL("/", request.url));
   }
-  if (isPublic) return NextResponse.next();
+  if (portalExempt || signedIn) return NextResponse.next();
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }

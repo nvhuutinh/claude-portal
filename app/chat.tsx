@@ -276,7 +276,13 @@ export default function Chat() {
             <p className="px-3 py-2 text-sm text-muted">No chats yet.</p>
           )}
         </nav>
-        <div className="border-t border-line p-3">
+        <div className="flex items-center justify-between border-t border-line p-3">
+          <a
+            href="/settings"
+            className="text-sm text-muted hover:text-foreground"
+          >
+            Settings
+          </a>
           <button onClick={logout} className="text-sm text-muted hover:text-foreground">
             Sign out
           </button>

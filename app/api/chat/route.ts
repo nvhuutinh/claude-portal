@@ -1,16 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { cookies } from "next/headers";
 import type { ChatStreamEvent, ChatTurn } from "@/lib/chat-types";
+import { KEY_COOKIE, resolveApiKey } from "@/lib/api-key";
 import { SESSION_COOKIE, isValidSessionToken } from "@/lib/session";
 
 // Long answers stream for a while; this is the ceiling Vercel applies.
 export const maxDuration = 300;
 
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-6";
-
-// Credentials come from the server environment: ANTHROPIC_API_KEY (Vercel), or a
-// Console sign-in profile from `ant auth login` (local). Never sent to the browser.
-const client = new Anthropic();
 
 function systemPrompt(): string {
   const today = new Date().toISOString().slice(0, 10);
@@ -69,6 +66,15 @@ export async function POST(request: Request) {
   if (!turns) {
     return Response.json({ error: "Invalid messages" }, { status: 400 });
   }
+
+  const { key } = await resolveApiKey(cookieStore.get(KEY_COOKIE)?.value);
+  if (!key) {
+    return Response.json(
+      { error: "No API key set. Open Settings to add your Console API key." },
+      { status: 500 },
+    );
+  }
+  const client = new Anthropic({ apiKey: key });
 
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({

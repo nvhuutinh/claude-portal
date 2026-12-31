@@ -124,7 +124,7 @@ Approve in the browser, then **copy** the printed token (`claude_oauth_…` / lo
 1. **New → Web Service** → connect the repo
 2. Runtime: **Docker**
 3. Dockerfile path: `./Dockerfile`
-4. Plan: **Starter** or higher (Free sleeps and is a poor fit for CLI + disk)
+4. Plan: **Free** works (sleeps when idle, no disk); **Starter** or higher for an always-on portal
 
 ### 3. Environment variables (Render → Environment)
 
@@ -139,7 +139,7 @@ Approve in the browser, then **copy** the printed token (`claude_oauth_…` / lo
 
 Do **not** set `ANTHROPIC_API_KEY` if you want usage on your Claude subscription. That key overrides OAuth in `-p` mode.
 
-### 4. Persistent disk (recommended)
+### 4. Persistent disk (optional, paid plans only)
 
 In the service **Disks** tab (or via `render.yaml`):
 
@@ -161,4 +161,4 @@ If chat fails with auth errors, re-run `claude setup-token` on your laptop and u
 
 - Token is long-lived (~1 year) but not infinite; rotate when Claude asks you to re-auth.
 - Treat `CLAUDE_CODE_OAUTH_TOKEN` like a password; never commit it.
-- Free Render instances spin down when idle; use a paid plan for a stable portal.
+- Free Render instances spin down after ~15 min idle (first request then takes about a minute) and have no disk, so server-side Claude sessions are lost on restart. `render.yaml` defaults to the free plan.

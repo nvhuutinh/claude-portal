@@ -5,7 +5,7 @@ services:
   - type: web
     name: claude-portal
     runtime: docker
-    plan: starter          # Free plan sleeps + no disk; use starter+ for always-on CLI
+    plan: free             # Free: sleeps after ~15 min idle, 512 MB RAM, no persistent disk
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /login
@@ -18,6 +18,8 @@ services:
         value: "0.0.0.0"
       - key: CLAUDE_BIN
         value: claude
+      # No disk on the free plan: this path lives inside the container and is
+      # wiped on every deploy / restart / wake from sleep.
       - key: CLAUDE_WORKDIR
         value: /data/workspace
       # Set these in the Render dashboard (Secrets) — do not commit real values
@@ -34,8 +36,3 @@ services:
       #   value: claude-sonnet-4-20250514
       # - key: CLAUDE_PERMISSION_MODE
       #   value: acceptEdits
-    # Optional persistent disk for CLI workspace / session files (paid plans)
-    disk:
-      name: claude-workspace
-      mountPath: /data
-      sizeGB: 1
